@@ -177,12 +177,17 @@
           margin-bottom: 10px; background: #fff; }
   .stats { background: #fff8ee; border: 1px dashed #e7d3b7; border-radius: 12px;
            padding: 12px 14px; margin-bottom: 12px; }
+  .stats.month { background: linear-gradient(135deg,#fff4e0,#ffe9d0); border-color: #dcae7e; }
+  .stats-title { font-size: 12.5px; font-weight: 600; color: var(--caramel-d);
+                 margin-bottom: 6px; letter-spacing: .5px; }
   .stats-line { font-size: 12.5px; color: var(--ink); }
   .stats-line b { color: var(--price); }
   .stat-chips { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
   .stat-chip { font-size: 11px; background: #fff; border: 1px solid var(--line);
                color: var(--muted); padding: 3px 9px; border-radius: 12px; }
   .stats-top { margin-top: 9px; font-size: 11.5px; color: var(--muted-2); }
+  .month-note { margin-top: 10px; font-size: 12px; color: #8a5a44; line-height: 1.75;
+                background: rgba(255,255,255,.65); border-radius: 8px; padding: 8px 10px; }
   .hist-head { display: flex; justify-content: space-between; align-items: baseline;
                font-size: 13px; color: var(--ink); }
   .hist-no { font-family: "SF Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
@@ -698,6 +703,76 @@ function catOf(id) {
   return null;
 }
 
+function computeMonth() {
+  var list = loadOrders();
+  var now = new Date();
+  var monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  var byCat = {};
+  var byItem = {};
+  var amount = 0;
+  var dishes = 0;
+  var orders = 0;
+  var dayCount = {};
+
+  list.forEach(function (o) {
+    if (!o.ts || o.ts < monthStart) return;
+    orders += 1;
+    amount += parseFloat(String(o.total || "0").replace(/[^0-9.]/g, "")) || 0;
+    var d = new Date(o.ts);
+    var dk = (d.getMonth() + 1) + "/" + d.getDate();
+    dayCount[dk] = (dayCount[dk] || 0) + 1;
+    (o.items || []).forEach(function (it) {
+      var sec = catOf(it.id);
+      if (!sec) return;
+      var key = sec.icon + " " + sec.cat;
+      byCat[key] = (byCat[key] || 0) + it.qty;
+      dishes += it.qty;
+      for (var k = 0; k < sec.items.length; k++) {
+        if (sec.items[k].id === it.id) {
+          byItem[sec.items[k].name] = (byItem[sec.items[k].name] || 0) + it.qty;
+        }
+      }
+    });
+  });
+
+  var cats = Object.keys(byCat).map(function (k) { return { name: k, n: byCat[k] }; })
+    .sort(function (a, b) { return b.n - a.n; }).slice(0, 5);
+  var items = Object.keys(byItem).map(function (k) { return { name: k, n: byItem[k] }; })
+    .sort(function (a, b) { return b.n - a.n; }).slice(0, 3);
+
+  var bestDay = "";
+  var bestN = 0;
+  Object.keys(dayCount).forEach(function (k) {
+    if (dayCount[k] > bestN) { bestN = dayCount[k]; bestDay = k; }
+  });
+
+  var bits = [];
+  Object.keys(byCat).forEach(function (k) {
+    var n = byCat[k];
+    var t = null;
+    if (k.indexOf("彩虹屁") >= 0) t = "彩虹屁 " + n + " 句";
+    else if (k.indexOf("跑腿") >= 0) t = "跑腿 " + n + " 趟";
+    else if (k.indexOf("情绪价值") >= 0) t = "陪聊 " + n + " 次";
+    else if (k.indexOf("猫猫") >= 0) t = "伺候猫猫 " + n + " 次";
+    else if (k.indexOf("神秘小厨") >= 0) t = "下厨 " + n + " 次";
+    else if (k.indexOf("终极服务") >= 0) t = "上门 " + n + " 次";
+    else if (k.indexOf("祝福视频") >= 0) t = "录视频 " + n + " 条";
+    if (t) bits.push({ n: n, t: t });
+  });
+  bits.sort(function (a, b) { return b.n - a.n; });
+
+  return {
+    orders: orders,
+    amountText: money(amount),
+    dishes: dishes,
+    cats: cats,
+    topText: items.map(function (i) { return i.name + " ×" + i.n; }).join("、"),
+    bestDay: bestDay,
+    bestN: bestN,
+    note: bits.length ? "这个月弟弟：" + bits.map(function (b) { return b.t; }).join("、") + "。" : ""
+  };
+}
+
 function computeStats() {
   var list = loadOrders();
   var byCat = {};
@@ -755,8 +830,29 @@ function renderHistory() {
     return;
   }
 
+  var mo = computeMonth();
+  var statsHtml = "";
+
+  if (mo.orders) {
+    statsHtml +=
+      '<div class="stats month">' +
+      '<div class="stats-title">📅 本月账单</div>' +
+      '<div class="stats-line"><b>' + mo.orders + '</b> 单 · <b>' + mo.amountText + '</b> · ' + mo.dishes + ' 道菜</div>';
+    if (mo.cats.length) {
+      statsHtml += '<div class="stat-chips">';
+      mo.cats.forEach(function (c) {
+        statsHtml += '<span class="stat-chip">' + c.name + ' ×' + c.n + '</span>';
+      });
+      statsHtml += '</div>';
+    }
+    if (mo.topText) statsHtml += '<div class="stats-top">最常点：' + mo.topText + '</div>';
+    if (mo.bestDay) statsHtml += '<div class="stats-top">最忙的一天：' + mo.bestDay + '（' + mo.bestN + ' 单）</div>';
+    if (mo.note) statsHtml += '<div class="month-note">' + mo.note + '</div>';
+    statsHtml += '</div>';
+  }
+
   var st = computeStats();
-  var statsHtml =
+  statsHtml +=
     '<div class="stats">' +
     '<div class="stats-line">共 <b>' + st.orders + '</b> 单 · 累计 <b>' + st.amountText + '</b>' +
     (st.weekOrders ? ' · 本周 <b>' + st.weekOrders + '</b> 单 ' + st.weekAmountText : ' · 本周还没点') +
