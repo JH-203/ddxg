@@ -51,6 +51,8 @@
   .shop-meta { display: flex; gap: 14px; margin-top: 14px; font-size: 12px; opacity: .92;
                flex-wrap: wrap; }
   .shop-meta span { background: rgba(255,255,255,.12); padding: 4px 10px; border-radius: 20px; }
+  .shop-meta .act-chip { cursor: pointer; border: 1px solid rgba(255,255,255,.35);
+                         background: rgba(255,255,255,.18); }
 
   /* 分类标签 */
   nav { position: sticky; top: 0; z-index: 30; background: var(--card);
@@ -167,6 +169,28 @@
              font-family: inherit; cursor: pointer; }
   .empty { text-align: center; color: var(--muted-2); font-size: 13px; padding: 40px 0; }
 
+  /* 历史订单 */
+  .head-acts { display: flex; align-items: center; gap: 12px; }
+  .link { border: none; background: none; color: var(--caramel-d); font-size: 13px;
+          font-family: inherit; cursor: pointer; padding: 0; }
+  .hist { border: 1px solid var(--line-2); border-radius: 12px; padding: 12px 14px;
+          margin-bottom: 10px; background: #fff; }
+  .hist-head { display: flex; justify-content: space-between; align-items: baseline;
+               font-size: 13px; color: var(--ink); }
+  .hist-no { font-family: "SF Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
+  .hist-sum { color: var(--price); font-weight: 700; font-size: 14px; }
+  .hist-meta { font-size: 11px; color: var(--muted-2); margin-top: 4px; }
+  .hist-text { display: none; margin: 10px 0 0; padding: 10px; background: #fff8ee;
+               border: 1px dashed #e7d3b7; border-radius: 8px; font-size: 11px;
+               line-height: 1.8; white-space: pre-wrap; word-break: break-all;
+               color: #5b453a; font-family: "SF Mono", Consolas, monospace; }
+  .hist-text.on { display: block; }
+  .hist-act { display: flex; gap: 8px; margin-top: 10px; }
+  .hist-act button { border: 1px solid var(--line); background: #fff; color: var(--muted);
+                     font-size: 12px; padding: 5px 12px; border-radius: 16px;
+                     font-family: inherit; cursor: pointer; }
+  .hist-act button.solid { background: var(--caramel); border-color: var(--caramel); color: #fff; }
+
   /* 订单小票 */
   .receipt { background: #fff; padding: 24px 20px 0; text-align: center;
              flex: 1 1 auto; min-height: 0; overflow-y: auto;
@@ -201,6 +225,7 @@
       <span>🕙 24 小时营业</span>
       <span>📍 随叫随到</span>
       <span>🥇 大姐姐小姐姐 VIP</span>
+      <span class="act-chip" id="historyBtn">🧾 历史订单</span>
     </div>
   </header>
 
@@ -245,6 +270,17 @@
 <div class="sheet" id="receiptSheet">
   <div class="sheet-head"><span>订单已受理</span><button class="close" id="closeReceipt">✕</button></div>
   <div class="receipt" id="receiptBody"></div>
+</div>
+
+<div class="sheet" id="historySheet">
+  <div class="sheet-head">
+    <span>历史订单</span>
+    <span class="head-acts">
+      <button class="link" id="clearHist">清空</button>
+      <button class="close" id="closeHistory">✕</button>
+    </span>
+  </div>
+  <div class="sheet-body" id="historyBody"></div>
 </div>
 
 <script>
@@ -361,6 +397,24 @@ var MENU = [
 
 var cart = {};
 var STORE_KEY = "ddxg_cart_v1";
+var ORDER_KEY = "ddxg_orders_v1";
+
+function loadOrders() {
+  try {
+    var list = JSON.parse(localStorage.getItem(ORDER_KEY) || "[]");
+    return Object.prototype.toString.call(list) === "[object Array]" ? list : [];
+  } catch (e) { return []; }
+}
+
+function saveOrders(list) {
+  try { localStorage.setItem(ORDER_KEY, JSON.stringify(list.slice(0, 20))); } catch (e) {}
+}
+
+function addHistory(order) {
+  var list = loadOrders();
+  list.unshift(order);
+  saveOrders(list);
+}
 
 function saveCart() {
   try {
@@ -612,6 +666,9 @@ function renderCart() {
 }
 
 function openSheet(id) {
+  document.getElementById("cartSheet").classList.remove("on");
+  document.getElementById("receiptSheet").classList.remove("on");
+  document.getElementById("historySheet").classList.remove("on");
   document.getElementById("mask").classList.add("on");
   document.getElementById(id).classList.add("on");
 }
@@ -620,6 +677,46 @@ function closeAll() {
   document.getElementById("mask").classList.remove("on");
   document.getElementById("cartSheet").classList.remove("on");
   document.getElementById("receiptSheet").classList.remove("on");
+  document.getElementById("historySheet").classList.remove("on");
+}
+
+function renderHistory() {
+  var body = document.getElementById("historyBody");
+  var list = loadOrders();
+  body.innerHTML = "";
+  if (!list.length) {
+    body.innerHTML = '<div class="empty">还没有历史订单</div>';
+    return;
+  }
+  list.forEach(function (o, i) {
+    var d = document.createElement("div");
+    d.className = "hist";
+    d.innerHTML =
+      '<div class="hist-head"><span class="hist-no">' + (o.no || "") + '</span>' +
+      '<span class="hist-sum">' + (o.total || "") + '</span></div>' +
+      '<div class="hist-meta">' + (o.time || "") + ' · ' + (o.count || 0) + ' 道菜</div>' +
+      '<pre class="hist-text" data-text="' + i + '">' +
+      String(o.text || "").replace(/</g, "&lt;") + '</pre>' +
+      '<div class="hist-act">' +
+      '<button class="solid" data-copy="' + i + '">复制这条</button>' +
+      '<button data-toggle="' + i + '">展开</button></div>';
+    body.appendChild(d);
+  });
+
+  Array.prototype.forEach.call(body.querySelectorAll("[data-copy]"), function (b) {
+    b.onclick = function () {
+      var o = loadOrders()[Number(b.getAttribute("data-copy"))];
+      if (o) copyText(o.text, b);
+    };
+  });
+  Array.prototype.forEach.call(body.querySelectorAll("[data-toggle]"), function (b) {
+    b.onclick = function () {
+      var i = b.getAttribute("data-toggle");
+      var pre = body.querySelector('[data-text="' + i + '"]');
+      var on = pre.classList.toggle("on");
+      b.textContent = on ? "收起" : "展开";
+    };
+  });
 }
 
 function makeOrderNo() {
@@ -644,12 +741,24 @@ function submitOrder() {
   lines.push("备注：姐姐点的，加急。");
 
   var text = lines.join("\n");
+  addHistory({
+    no: no,
+    time: new Date().toLocaleString("zh-CN"),
+    total: money(totalMoney()),
+    count: totalCount(),
+    text: text
+  });
+  cart = {};
+  refreshBar();
+  saveCart();
+
   document.getElementById("receiptBody").innerHTML =
     '<div class="ok">✅</div>' +
     '<h3>下单成功</h3>' +
     '<div class="no">订单号 ' + no + '</div>' +
     '<pre>' + text.replace(/</g, "&lt;") + '</pre>' +
     '<div class="tips">弟弟已收到通知，正在系鞋带。<br>' +
+    '购物车已清空，下次打开是干净的。<br>' +
     '预计送达：看距离，但一定到。</div>' +
     '<div class="row2"><button id="copyBtn" class="solid">复制订单发给弟弟</button>' +
     '<button id="againBtn">再点一单</button></div>';
@@ -696,8 +805,16 @@ document.getElementById("tasteText").style.transition = "opacity .15s";
 document.getElementById("goBtn").onclick = function () { renderCart(); openSheet("cartSheet"); };
 document.getElementById("closeCart").onclick = closeAll;
 document.getElementById("closeReceipt").onclick = closeAll;
+document.getElementById("closeHistory").onclick = closeAll;
 document.getElementById("mask").onclick = closeAll;
 document.getElementById("submitBtn").onclick = submitOrder;
+document.getElementById("historyBtn").onclick = function () { renderHistory(); openSheet("historySheet"); };
+document.getElementById("clearHist").onclick = function () {
+  if (!loadOrders().length) return;
+  if (!confirm("清空全部历史订单？清空后不能恢复。")) return;
+  saveOrders([]);
+  renderHistory();
+};
 
 loadCart();
 renderCats();
